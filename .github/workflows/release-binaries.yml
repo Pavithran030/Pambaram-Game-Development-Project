@@ -1,4 +1,4 @@
-name: Build Desktop Release Binaries
+name: Build Desktop, Web & Android Releases
 
 on:
   push:
@@ -9,7 +9,34 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install runtime dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run headless test suite
+        run: |
+          python tests/test_ui.py
+          python tests/test_integration.py
+          python tests/test_match_flow.py
+          python tests/test_production.py
+          python tests/test_web_deploy.py
+          python tests/test_android.py
+          python tests/test_logic.py
+
+  build-desktop:
+    needs: test
     strategy:
       matrix:
         include:
@@ -44,17 +71,77 @@ jobs:
           name: ${{ matrix.artifact }}
           path: dist/${{ matrix.bin_name }}
 
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+  build-web-archive:
+    needs: test
     runs-on: ubuntu-latest
     steps:
-      - name: Download artifacts
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install runtime and web build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-web.txt
+
+      - name: Build downloadable WebAssembly archive
+        run: |
+          python scripts/stage_web.py --archive
+          test -f build_src/pambaram/build/web.zip
+          mkdir -p dist
+          cp build_src/pambaram/build/web.zip dist/Pambaram-web.zip
+
+      - name: Upload WebAssembly archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pambaram-web
+          path: dist/Pambaram-web.zip
+
+  build-android:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Android APK natively (Docker-free)
+        uses: ./.github/actions/build-apk
+        with:
+          run_tests: "false"
+
+      - name: Package APK for release
+        run: |
+          mkdir -p dist
+          apk=$(find bin -maxdepth 1 -name '*.apk' | head -n 1)
+          test -n "$apk"
+          cp "$apk" dist/Pambaram-android.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pambaram-android
+          path: dist/Pambaram-android.apk
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ build-desktop, build-web-archive, build-android ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release artifacts
         uses: actions/download-artifact@v4
         with:
           path: release-files
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh release-files/
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: release-files/**/*
+          generate_release_notes: true
+          files: release-files/*

@@ -17,7 +17,7 @@ source.include_exts = py,png
 source.exclude_dirs = tests, docs, web, scripts, build_src, .venv, venv, .github, .git, bin, android/recipes, .buildozer, .pytest_cache, .gemini
 
 # Application version (keep aligned with src/pambaram/__init__.py)
-version = 1.1.0
+version = 1.2.1
 
 # Pure-Python stdlib + Pygame 2.6.1 built via ./android/recipes/pygame
 requirements = python3,pygame

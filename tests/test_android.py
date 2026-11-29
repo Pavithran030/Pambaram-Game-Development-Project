@@ -201,8 +201,11 @@ def test_android_assets_spec_recipe_and_ci():
         assert icon_s.get_size() == (512, 512)
         assert splash_s.get_size() == (SCREEN_WIDTH, SCREEN_HEIGHT)
 
+    from pambaram import __version__ as pkg_version
+
     cp = configparser.ConfigParser(interpolation=None)
     cp.read(ROOT / "buildozer.spec", encoding="utf-8")
+    assert cp.get("app", "version") == pkg_version
     assert cp.get("app", "orientation") == "landscape"
     assert cp.get("app", "fullscreen") == "1"
     assert cp.get("app", "p4a.branch") == "v2024.01.21"
@@ -216,13 +219,34 @@ def test_android_assets_spec_recipe_and_ci():
     assert "simd_blitters_sse2.c" in recipe_text
     assert "simd_blitters_avx2.c" in recipe_text
 
-    ci_text = (ROOT / ".github" / "workflows" / "build-apk.yml").read_text(encoding="utf-8")
-    assert "runs-on: ubuntu-latest" in ci_text
-    assert "buildozer-action" not in ci_text
-    assert "docker run" not in ci_text.lower()
-    assert "uses: docker" not in ci_text.lower()
-    assert "buildozer -v android debug" in ci_text
-    assert "scripts/prep_android.py" in ci_text
+    action_text = (ROOT / ".github" / "actions" / "build-apk" / "action.yml").read_text(encoding="utf-8")
+    apk_ci = (ROOT / ".github" / "workflows" / "build-apk.yml").read_text(encoding="utf-8")
+    pages_ci = (ROOT / ".github" / "workflows" / "deploy-pages.yml").read_text(encoding="utf-8")
+    rel_ci = (ROOT / ".github" / "workflows" / "release-binaries.yml").read_text(encoding="utf-8")
+
+    for yml in (action_text, apk_ci, pages_ci, rel_ci):
+        low = yml.lower()
+        assert "buildozer-action" not in low
+        assert "docker run" not in low
+        assert "uses: docker" not in low
+        assert "docker/" not in low
+        assert "container:" not in low
+        assert "yes | buildozer" not in low
+
+    assert "buildozer -v android debug" in action_text
+    assert "scripts/prep_android.py" in action_text
+    assert "PYTHONFORANDROID_PREREQUISITES_INSTALL_INTERACTIVE" in action_text
+    assert "CMAKE_POLICY_VERSION_MINIMUM" in action_text
+    assert "VIRTUAL_ENV" in action_text
+    assert "libtool" in action_text
+    assert "setuptools<80" in action_text
+    assert "./.github/actions/build-apk" in apk_ci
+    assert "tests/test_android.py" in pages_ci
+    assert "./.github/actions/build-apk" in rel_ci
+    assert "Pambaram-web.zip" in rel_ci
+    assert "Pambaram-android.apk" in rel_ci
+    assert "softprops/action-gh-release@v2" in rel_ci
+    assert "softprops/action-gh-release@v2" not in apk_ci
     print("  test_android_assets_spec_recipe_and_ci OK")
 
 

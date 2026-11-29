@@ -38,6 +38,8 @@ jobs:
           python tests/test_match_flow.py
           python tests/test_production.py
           python tests/test_web_deploy.py
+          python tests/test_android.py
+          python tests/test_logic.py
 
       - name: Stage clean package and build WebAssembly bundle
         run: |
