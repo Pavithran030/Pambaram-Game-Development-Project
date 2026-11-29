@@ -224,6 +224,11 @@ def test_android_assets_spec_recipe_and_ci():
     assert "--depth" in sdl_img_recipe
     assert (ROOT / "android" / "recipes" / "sdl2_image" / "enable-webp.patch").is_file()
 
+    jpeg_recipe = (ROOT / "android" / "recipes" / "jpeg" / "__init__.py").read_text(encoding="utf-8")
+    assert "version = '2.0.1'" in jpeg_recipe
+    assert "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" in jpeg_recipe
+    assert "'-rf'" in jpeg_recipe
+
     action_text = (ROOT / ".github" / "actions" / "build-apk" / "action.yml").read_text(encoding="utf-8")
     apk_ci = (ROOT / ".github" / "workflows" / "build-apk.yml").read_text(encoding="utf-8")
     pages_ci = (ROOT / ".github" / "workflows" / "deploy-pages.yml").read_text(encoding="utf-8")
