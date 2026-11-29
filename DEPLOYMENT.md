@@ -150,6 +150,31 @@ You can also host the compiled Pygbag static files directly on a **Static** Hugg
 
 ---
 
+## Step 7: Android `.apk` Build (No Docker — Native Buildozer / GitHub Actions)
+
+Pambaram includes full Android landscape + multi-touch support (tap P1/P2 pills in **Choose Your Top**, slingshot drag + **LOCK POWER** tap during countdown, on-screen virtual steering joystick + **DASH** + **PAUSE** buttons during battle, Android Back key navigation, and `ANDROID_PRIVATE` save storage).
+
+### Option A — Automated Cloud APK Build on GitHub Actions (Recommended on Windows)
+Building Android APKs requires Linux (`ext4`) + Android SDK + NDK + Buildozer, which are pre-configured natively (without Docker) in [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml):
+1. Push to **`main`** or **`deployment`**, or open **GitHub -> Actions -> Build Pambaram Android APK -> Run workflow**.
+2. The workflow runs all headless tests, generates [`android/icon.png`](android/icon.png) & [`android/presplash.png`](android/presplash.png) via [`scripts/prep_android.py`](scripts/prep_android.py), compiles **Pygame 2.6.1** with the Android SIMD blitter fix ([`android/recipes/pygame/__init__.py`](android/recipes/pygame/__init__.py)) on `python-for-android` **`v2024.01.21`**, and builds `bin/*.apk` for `arm64-v8a` + `armeabi-v7a`.
+3. Download **`Pambaram-android-apk`** from the workflow run's **Artifacts** section, copy the `.apk` to your Android phone, and install it (enable *"Install unknown apps"* if prompted).
+4. Pushing a `v*` release tag also attaches the `.apk` directly to the GitHub Release alongside the desktop executables.
+
+### Option B — Local Build on Ubuntu / WSL2 Linux (No Docker)
+```bash
+# 1. Install system packages, OpenJDK 17, Buildozer, and Cython 0.29.x
+sudo apt-get update && sudo apt-get install -y autoconf automake build-essential ccache cmake git libffi-dev libltdl-dev libncurses-dev libssl-dev lld openjdk-17-jdk patch pkg-config unzip zip zlib1g-dev
+pip install -r requirements.txt buildozer "Cython==0.29.36"
+
+# 2. Generate launcher icon & presplash, then build the debug APK
+python scripts/prep_android.py
+yes | buildozer -v android debug
+# Output APK appears under ./bin/
+```
+
+---
+
 ## Verification & Troubleshooting
 
 | Symptom | Cause | Fix |
@@ -158,4 +183,5 @@ You can also host the compiled Pygbag static files directly on a **Static** Hugg
 | No audio in browser | Audio hardware unavailable or raw PCM rejected | `SoundManager` automatically falls back to WAV-in-memory and never crashes; press **`M`** to verify sound isn't muted. |
 | Right-click opens browser menu | Testing outside `web/pambaram.tmpl` | Build via `python scripts/stage_web.py`, which passes `--template web/pambaram.tmpl` containing the `contextmenu` guard. |
 | Missing `build_src/pambaram/build/web/pambaram.tar.gz` | Deploying `web.zip` to GitHub/Cloudflare/HF Pages | Only itch.io uses `web.zip`/`.apk`. Static web hosts must serve the full `build_src/pambaram/build/web/` folder. |
-| Local desktop tests | Verify before pushing | Run `python tests/test_ui.py && python tests/test_integration.py && python tests/test_match_flow.py && python tests/test_production.py && python tests/test_web_deploy.py`. |
+| Buildozer fails on Windows | Buildozer / Android NDK packaging requires Linux | Use [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) on GitHub Actions or run `buildozer` inside Ubuntu / WSL2. |
+| Local desktop tests | Verify before pushing | Run `python tests/test_ui.py && python tests/test_integration.py && python tests/test_match_flow.py && python tests/test_production.py && python tests/test_web_deploy.py && python tests/test_android.py`. |

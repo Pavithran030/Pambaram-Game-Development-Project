@@ -20,8 +20,8 @@ pip install -r requirements.txt
 python main.py
 ```
 
-### Method 3: Play or Deploy Online (Free)
-See [DEPLOYMENT.md](DEPLOYMENT.md) for complete step-by-step instructions to run and deploy the game online for free via **GitHub Pages** (Pygbag WebAssembly), **itch.io**, **Cloudflare Pages**, or **Hugging Face Spaces**.
+### Method 3: Play Online or Build the Android APK (Free, No Docker)
+See [DEPLOYMENT.md](DEPLOYMENT.md) to publish the **WebAssembly** browser version (GitHub Pages / itch.io / Cloudflare Pages / Hugging Face) or build the **Android `.apk`** via Buildozer & [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml).
 
 ---
 
@@ -96,6 +96,14 @@ spin, and drift back toward the centre until their stamina runs out.
 | Choose Top    | **ENTER** next · **ESC** back |
 | Choose Arena  | **← / →** pick arena · **ENTER** start · **ESC** back |
 | Game Over     | **ENTER** / **R** rematch · **ESC** main menu |
+
+#### Android / Touchscreen Controls
+| Screen / Phase | Touch Input |
+|----------------|-------------|
+| Choose Top     | Tap the **P1** or **P2 / AI** top bar pill to switch slots, then tap any top card |
+| Countdown      | Drag anywhere to aim slingshot + release to lock, or tap **LOCK POWER** |
+| Battle         | Drag the bottom-left **virtual stick** to steer; tap bottom-right **DASH** to boost; tap top **PAUSE** |
+| Global         | Android **Back** button pauses/resumes or navigates cleanly |
 
 #### Telling the tops apart
 Each top sits on a coloured floor ring — **blue = Player 1**, **red = Player 2 / AI** —

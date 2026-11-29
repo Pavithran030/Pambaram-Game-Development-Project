@@ -22,6 +22,12 @@ def _is_web():
     return sys.platform == "emscripten"
 
 
+def _is_android():
+    return ("ANDROID_PRIVATE" in os.environ
+            or "ANDROID_ARGUMENT" in os.environ
+            or sys.platform == "android")
+
+
 def _enable_dpi_awareness():
     """On Windows with display scaling (125%, 150%...), a non-DPI-aware
     window is bitmap-stretched by the OS, which makes every piece of text
@@ -94,6 +100,12 @@ class Game:
         self.shake_decay = 0
 
         self.mouse_pos = (0, 0)
+        self.touch_mode = _is_android()
+        self.active_top_slot = 1
+        self.touch_steer = (0.0, 0.0)
+        self.stick_finger_id = None
+        self.dash_finger_id = None
+        self.touch_dash_queued = False
         self.aim = dict(DEFAULT_AIM)
         self.drag_p1 = None
         self.drag_p2 = None
@@ -124,6 +136,16 @@ class Game:
             pygame.display.set_caption("Pambaram: Spinning Top Battle Arena")
             self.screen = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
             return
+        if _is_android():
+            try:
+                self.window = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+                self.fullscreen = True
+            except Exception:
+                self.window = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
+                self.fullscreen = False
+            pygame.display.set_caption("Pambaram: Spinning Top Battle Arena")
+            self.screen = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+            return
         flags = pygame.FULLSCREEN if self.fullscreen else pygame.RESIZABLE
         try:
             if self.fullscreen:
@@ -143,6 +165,8 @@ class Game:
     def _toggle_fullscreen(self):
         if _is_web():
             self._toast("USE BROWSER FULLSCREEN (F11)")
+            return
+        if _is_android():
             return
         self.fullscreen = not self.fullscreen
         self._init_display()
@@ -211,6 +235,40 @@ class Game:
         rx = (mx - offset_x) / max(0.01, scale)
         ry = (my - offset_y) / max(0.01, scale)
         return (int(rx), int(ry))
+
+    def _finger_pos(self, event):
+        win_w, win_h = self.window.get_size()
+        return self._map_mouse_pos((event.x * win_w, event.y * win_h))
+
+    @staticmethod
+    def _finger_event_types():
+        return tuple(t for t in (
+            getattr(pygame, "FINGERDOWN", None),
+            getattr(pygame, "FINGERMOTION", None),
+            getattr(pygame, "FINGERUP", None),
+        ) if t is not None)
+
+    def _reset_touch_inputs(self):
+        self.touch_steer = (0.0, 0.0)
+        self.stick_finger_id = None
+        self.dash_finger_id = None
+        self.touch_dash_queued = False
+        self.drag_p1 = None
+        self.drag_p2 = None
+
+    def _set_touch_stick(self, pos):
+        layout = get_touch_control_layout()
+        cx, cy = layout["stick_center"]
+        max_r = max(1.0, float(layout["stick_radius"]))
+        dx = pos[0] - cx
+        dy = pos[1] - cy
+        dist = math.hypot(dx, dy)
+        if dist < 8.0:
+            self.touch_steer = (0.0, 0.0)
+        elif dist > max_r:
+            self.touch_steer = (dx / dist, dy / dist)
+        else:
+            self.touch_steer = (dx / max_r, dy / max_r)
 
     # ------------------------------------------------------------------
     # Buttons
@@ -322,8 +380,7 @@ class Game:
         self.winner = None
         self.stats = {}
         self.particles = ParticleSystem()
-        self.drag_p1 = None
-        self.drag_p2 = None
+        self._reset_touch_inputs()
         self.countdown = 3
         self.countdown_timer = 0
         self.match_started = False
@@ -379,11 +436,9 @@ class Game:
         self._start_match()
 
     def _pause(self):
-        # Drop any half-finished aim drag: the mouse button may be released
-        # while the pause menu is open, and a stale drag would keep steering
-        # the aim after resuming.
-        self.drag_p1 = None
-        self.drag_p2 = None
+        # Drop any half-finished aim drag or active virtual touch: the button
+        # or finger may be released while paused, leaving stale input on resume.
+        self._reset_touch_inputs()
         self.state = GameState.PAUSED
 
     def _resume(self):
@@ -417,8 +472,7 @@ class Game:
     def _begin_fight(self):
         """Countdown finished: every top launches on the same frame."""
         self.match_started = True
-        self.drag_p1 = None
-        self.drag_p2 = None
+        self._reset_touch_inputs()
         if self.ai_controller and self.launch_lock[2] is None:
             self.launch_lock[2] = self.ai_launch_quality
         self._launch_top(self.p1, self.aim[1])
@@ -482,13 +536,23 @@ class Game:
             if b.handle_event(event):
                 self.sound.play("click")
         if event.type == pygame.MOUSEBUTTONDOWN:
+            if event.button == 1:
+                for slot, pill_rect in get_top_select_pill_rects().items():
+                    if pill_rect.collidepoint(event.pos):
+                        self.active_top_slot = slot
+                        self.sound.play("click")
+                        return
             card_rects = get_top_card_rects(TOP_PRESETS.keys())
             for name, rect in card_rects.items():
                 if rect.collidepoint(event.pos):
                     if event.button == 1:
-                        self.p1_top_name = name
+                        if self.active_top_slot == 2:
+                            self.p2_top_name = name
+                        else:
+                            self.p1_top_name = name
                         self.sound.play("click")
                     elif event.button == 3:
+                        self.active_top_slot = 2
                         self.p2_top_name = name
                         self.sound.play("click")
 
@@ -525,10 +589,75 @@ class Game:
         if dx * dx + dy * dy > 64:  # ignore jitter under 8px
             self.aim[player_id] = math.atan2(dy, dx)
 
+    def _handle_playing_touch(self, event):
+        pos = self._finger_pos(event)
+        fid = getattr(event, "finger_id", 0)
+        layout = get_touch_control_layout()
+        finger_down = getattr(pygame, "FINGERDOWN", None)
+        finger_motion = getattr(pygame, "FINGERMOTION", None)
+        finger_up = getattr(pygame, "FINGERUP", None)
+
+        if event.type == finger_down:
+            if layout["pause_rect"].inflate(16, 16).collidepoint(pos):
+                self._pause()
+                return
+            if not self.match_started:
+                if layout["lock_rect"].inflate(12, 12).collidepoint(pos):
+                    self._lock_launch(1)
+                elif self.drag_p1 is None:
+                    self.drag_p1 = {"start": pos, "current": pos, "finger_id": fid}
+                return
+            if layout["dash_rect"].inflate(24, 24).collidepoint(pos) and self.dash_finger_id is None:
+                self.dash_finger_id = fid
+                self.touch_dash_queued = True
+                return
+            cx, cy = layout["stick_center"]
+            grab_r = layout["stick_radius"] * 1.85
+            if (self.stick_finger_id is None
+                    and (math.hypot(pos[0] - cx, pos[1] - cy) <= grab_r or pos[0] < SCREEN_WIDTH // 2)):
+                self.stick_finger_id = fid
+                self._set_touch_stick(pos)
+        elif event.type == finger_motion:
+            if not self.match_started:
+                if self.drag_p1 and self.drag_p1.get("finger_id") == fid:
+                    self.drag_p1["current"] = pos
+                    self._update_drag_aim(self.drag_p1, 1)
+            elif fid == self.stick_finger_id:
+                self._set_touch_stick(pos)
+        elif event.type == finger_up:
+            if not self.match_started:
+                if self.drag_p1 and self.drag_p1.get("finger_id") == fid:
+                    if self._drag_len(self.drag_p1) > 8:
+                        self._lock_launch(1)
+                    self.drag_p1 = None
+                return
+            if fid == self.stick_finger_id:
+                self.stick_finger_id = None
+                self.touch_steer = (0.0, 0.0)
+            if fid == self.dash_finger_id:
+                self.dash_finger_id = None
+
     def _handle_playing_events(self, event):
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
             self._pause()
             return
+
+        if event.type in self._finger_event_types():
+            self._handle_playing_touch(event)
+            return
+
+        # SDL2 also translates finger 0 to mouse events; multi-touch already handled above.
+        if getattr(event, "touch", False):
+            return
+
+        if self.touch_mode and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            layout = get_touch_control_layout()
+            if layout["pause_rect"].collidepoint(event.pos):
+                self._pause()
+                return
+            if not self.match_started and layout["lock_rect"].collidepoint(event.pos):
+                self._lock_launch(1)
+                return
 
         # Aiming and power-locking only happen before the launch.
         if self.match_started:
@@ -639,13 +768,27 @@ class Game:
 
     def _steer_player(self, top, keys):
         if not top.is_launched or top.is_knocked_out:
+            if top.player_id == 1:
+                self.touch_dash_queued = False
             return
         pid = top.player_id
         sx = int(self._held(keys, pid, "right")) - int(self._held(keys, pid, "left"))
         sy = int(self._held(keys, pid, "down")) - int(self._held(keys, pid, "up"))
+        if pid == 1 and sx == 0 and sy == 0:
+            tx, ty = self.touch_steer
+            if tx or ty:
+                sx, sy = tx, ty
+        dash_trigger = self._held(keys, pid, "dash") or (pid == 1 and self.touch_dash_queued)
+        if pid == 1:
+            self.touch_dash_queued = False
         if sx or sy:
             top.steer(sx, sy)
-            if self._held(keys, pid, "dash") and top.dash(sx, sy):
+            if dash_trigger and top.dash(sx, sy):
+                self.sound.play("dash")
+        elif dash_trigger:
+            dx, dy = (top.vx, top.vy) if math.hypot(top.vx, top.vy) > 1.0 else (
+                math.cos(self.aim[pid]), math.sin(self.aim[pid]))
+            if top.dash(dx, dy):
                 self.sound.play("dash")
 
     def _handle_boundary(self, top):
@@ -840,8 +983,7 @@ class Game:
             "p2_name": p2.name,
             "points": base_points,
         }
-        self.drag_p1 = None
-        self.drag_p2 = None
+        self._reset_touch_inputs()
         self.state = GameState.GAME_OVER
         self._record_result()
         self.sound.play("victory")
@@ -877,7 +1019,7 @@ class Game:
                 locked = self.launch_lock[pid]
                 draw_launch_meter(self.screen, top, self.meter_value(pid), locked, color,
                                   self.launch_grade(locked) if locked is not None else None)
-            draw_aim_hints(self.screen, self.p2_is_ai)
+            draw_aim_hints(self.screen, self.p2_is_ai, touch_mode=self.touch_mode)
         elif self.fight_banner > 0:
             draw_fight_banner(self.screen, self.fight_banner / FIGHT_BANNER_TIME)
 
@@ -887,6 +1029,16 @@ class Game:
 
         draw_hud(self.screen, self.p1, self.p2, max(0, self.match_time),
                  self._player_label(1), self._player_label(2))
+        if self.touch_mode and self.state == GameState.PLAYING:
+            draw_touch_controls(
+                self.screen,
+                stick_vec=self.touch_steer,
+                stick_active=(self.stick_finger_id is not None),
+                dash_pressed=(self.dash_finger_id is not None),
+                match_started=self.match_started,
+                p1=self.p1,
+                launch_locked=(self.launch_lock.get(1) is not None),
+            )
 
     def _draw(self):
         self._draw_background()
@@ -896,14 +1048,16 @@ class Game:
         elif self.state == GameState.TOP_SELECT:
             draw_top_select(self.screen, TOP_PRESETS, self.p1_top_name, self.p2_top_name,
                             self.p2_is_ai, self.top_select_buttons, self.ai_difficulty,
-                            hover=self._hovered_top_card())
+                            hover=self._hovered_top_card(),
+                            active_slot=self.active_top_slot,
+                            touch_mode=self.touch_mode)
         elif self.state == GameState.ARENA_SELECT:
             draw_arena_select(self.screen, ARENA_PRESETS, self.selected_arena, self.arena_select_buttons,
                               hover=self._hovered_arena_card())
         elif self.state in (GameState.PLAYING, GameState.PAUSED, GameState.GAME_OVER):
             self._draw_match()
             if self.state == GameState.PAUSED:
-                draw_pause(self.screen, self.pause_buttons, self.p2_is_ai)
+                draw_pause(self.screen, self.pause_buttons, self.p2_is_ai, touch_mode=self.touch_mode)
             elif self.state == GameState.GAME_OVER:
                 draw_game_over(self.screen, self.winner, self.stats, self.gameover_buttons)
 
@@ -919,11 +1073,30 @@ class Game:
             self.window.blit(scaled_surf, (offset_x, offset_y))
         pygame.display.flip()
 
+    def _handle_back_key(self):
+        """Android hardware/gesture back button behavior per screen."""
+        if self.state == GameState.PLAYING:
+            self._pause()
+        elif self.state == GameState.PAUSED:
+            self._resume()
+        elif self.state == GameState.ARENA_SELECT:
+            self._back_to_top_select()
+        elif self.state in (GameState.TOP_SELECT, GameState.GAME_OVER):
+            self._back_to_menu()
+        elif self.state == GameState.MENU:
+            self._quit()
+
     def handle_event(self, event):
         """Route one pygame event: global keys/window events first, then the
         handler for the current screen."""
+        if event.type in self._finger_event_types() or getattr(event, "touch", False):
+            self.touch_mode = True
         if event.type == pygame.QUIT:
             self._quit()
+            return
+        ac_back = getattr(pygame, "K_AC_BACK", None)
+        if event.type == pygame.KEYDOWN and ac_back is not None and event.key == ac_back:
+            self._handle_back_key()
             return
         if event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
             self._toggle_fullscreen()

@@ -50,8 +50,14 @@ htmlcov/
 build/
 build_src/
 dist/
+bin/
+.buildozer/
 *.apk
-*.spec
+*.aab
+*.spec.bak
+Pambaram.spec
+android/icon.png
+android/presplash.png
 *.egg-info/
 .eggs/
 

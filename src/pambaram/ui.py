@@ -154,9 +154,10 @@ def _font_has_arrows(font):
     supported = _ARROW_GLYPH_CACHE.get(key)
     if supported is None:
         try:
-            tofu = pygame.image.tobytes(font.render("\u25a1", True, (255, 255, 255)), "RGBA")
-            left = pygame.image.tobytes(font.render("\u2190", True, (255, 255, 255)), "RGBA")
-            right = pygame.image.tobytes(font.render("\u2192", True, (255, 255, 255)), "RGBA")
+            tobytes = getattr(pygame.image, "tobytes", pygame.image.tostring)
+            tofu = tobytes(font.render("\u25a1", True, (255, 255, 255)), "RGBA")
+            left = tobytes(font.render("\u2190", True, (255, 255, 255)), "RGBA")
+            right = tobytes(font.render("\u2192", True, (255, 255, 255)), "RGBA")
             supported = (left != tofu) and (right != tofu)
         except Exception:
             supported = False
@@ -632,28 +633,49 @@ def draw_menu(surface, buttons, version=None, stats=None):
         draw_text(surface, line, small, COLORS["text_dim"], (14, 14), anchor="topleft")
 
 
-def _draw_player_pill(surface, rect, tag, name, hint, color):
-    draw_panel(surface, rect, fill=_darken(color, 0.8), border=color, radius=rect.height // 2, border_w=2)
+def get_top_select_pill_rects():
+    """Player 1 / Player 2 slot selector pill bounds on TOP_SELECT."""
+    pill_w, pill_h = 440, 38
+    return {
+        1: pygame.Rect(40, 80, pill_w, pill_h),
+        2: pygame.Rect(SCREEN_WIDTH - 40 - pill_w, 80, pill_w, pill_h),
+    }
+
+
+def _draw_player_pill(surface, rect, tag, name, hint, color, active=False):
+    if active:
+        draw_glow(surface, rect, color, pad=8, radius=rect.height // 2 + 4, alpha=36, layers=2)
+    fill = _darken(color, 0.65) if active else _darken(color, 0.8)
+    border = _lighten(color, 0.25) if active else color
+    draw_panel(surface, rect, fill=fill, border=border, radius=rect.height // 2, border_w=3 if active else 2)
     chip = draw_chip(surface, tag, (rect.x + 30, rect.centery), color, size=12, filled=True, height=22)
     draw_text(surface, name, get_font(18, bold=True), COLORS["text_white"], (chip.right + 10, rect.centery),
               anchor="midleft")
-    draw_text(surface, hint, get_font(12, family="semibold"), _lighten(color, 0.3),
+    draw_text(surface, hint, get_font(12, family="semibold"), _lighten(color, 0.35),
               (rect.right - 18, rect.centery), anchor="midright")
 
 
-def draw_top_select(surface, tops_data, p1_selection, p2_selection, p2_ai, buttons, difficulty, hover=None):
+def draw_top_select(surface, tops_data, p1_selection, p2_selection, p2_ai, buttons, difficulty,
+                    hover=None, active_slot=1, touch_mode=False):
     surface.fill(COLORS["bg_dark"])
 
     draw_text(surface, "CHOOSE YOUR TOP", get_font(46, bold=True), COLORS["accent_gold"],
               (SCREEN_WIDTH // 2, 44), shadow=True)
 
-    # Who-picked-what bar.
-    pill_w, pill_h = 440, 38
-    left = pygame.Rect(40, 80, pill_w, pill_h)
-    right = pygame.Rect(SCREEN_WIDTH - 40 - pill_w, 80, pill_w, pill_h)
-    _draw_player_pill(surface, left, "P1", p1_selection, "LEFT CLICK", COLORS["p1_color"])
+    # Who-picked-what bar. Tapping either pill selects which slot taps assign.
+    pills = get_top_select_pill_rects()
+    left, right = pills[1], pills[2]
     p2_tag = f"AI · {difficulty.name}" if p2_ai else "P2"
-    _draw_player_pill(surface, right, p2_tag, p2_selection, "RIGHT CLICK", COLORS["p2_color"])
+    if touch_mode:
+        p1_hint = "PICKING" if active_slot == 1 else "TAP TO SWITCH"
+        p2_hint = "PICKING" if active_slot == 2 else "TAP TO SWITCH"
+    else:
+        p1_hint = "ACTIVE · CLICK" if active_slot == 1 else "CLICK TO SWITCH"
+        p2_hint = "ACTIVE · CLICK" if active_slot == 2 else "RIGHT CLICK"
+    _draw_player_pill(surface, left, "P1", p1_selection, p1_hint, COLORS["p1_color"],
+                      active=(active_slot == 1))
+    _draw_player_pill(surface, right, p2_tag, p2_selection, p2_hint, COLORS["p2_color"],
+                      active=(active_slot == 2))
     draw_text(surface, "VS", get_font(22, bold=True), COLORS["text_gray"], (SCREEN_WIDTH // 2, left.centery))
 
     card_rects = get_top_card_rects(tops_data.keys())
@@ -719,10 +741,15 @@ def draw_top_select(surface, tops_data, p1_selection, p2_selection, p2_ai, butto
     for b in buttons:
         b.draw(surface)
 
-    draw_key_row(surface, [("key", "LEFT CLICK"), ("text", "pick for Player 1"), ("text", "   "),
-                           ("key", "RIGHT CLICK"), ("text", "pick for " + ("the AI" if p2_ai else "Player 2")),
-                           ("text", "   "), ("key", "ENTER"), ("text", "next")],
-                 (SCREEN_WIDTH // 2, 670), size=15)
+    if touch_mode:
+        row = [("key", "TAP P1 / " + ("AI" if p2_ai else "P2")), ("text", "switch slot"), ("text", "   "),
+               ("key", "TAP CARD"), ("text", "pick top"), ("text", "   "),
+               ("key", "NEXT >"), ("text", "continue")]
+    else:
+        row = [("key", "LEFT CLICK"), ("text", "pick for Player 1"), ("text", "   "),
+               ("key", "RIGHT CLICK"), ("text", "pick for " + ("the AI" if p2_ai else "Player 2")),
+               ("text", "   "), ("key", "ENTER"), ("text", "next")]
+    draw_key_row(surface, row, (SCREEN_WIDTH // 2, 670), size=15)
 
 
 def draw_arena_select(surface, arenas_data, selection, buttons, hover=None):
@@ -804,7 +831,7 @@ def draw_arena_select(surface, arenas_data, selection, buttons, hover=None):
         b.draw(surface)
 
 
-def draw_pause(surface, buttons, p2_is_ai=True):
+def draw_pause(surface, buttons, p2_is_ai=True, touch_mode=False):
     overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
     overlay.fill((0, 0, 0, 190))
     surface.blit(overlay, (0, 0))
@@ -818,6 +845,12 @@ def draw_pause(surface, buttons, p2_is_ai=True):
         b.draw(surface)
 
     pygame.draw.line(surface, COLORS["panel_border"], (panel.x + 30, 540), (panel.right - 30, 540), 1)
+    if touch_mode:
+        draw_key_row(surface, [("key", "LEFT STICK"), ("text", "steer"), ("key", "DASH"), ("text", "burst")],
+                     (SCREEN_WIDTH // 2, 568), size=13)
+        draw_key_row(surface, [("key", "DRAG & RELEASE"), ("text", "or"), ("key", "LOCK POWER"), ("text", "launch")],
+                     (SCREEN_WIDTH // 2, 600), size=13)
+        return
     draw_key_row(surface, [("key", "W A S D"), ("text", "move"), ("key", "L-SHIFT"), ("text", "dash")],
                  (SCREEN_WIDTH // 2, 568), size=13)
     if not p2_is_ai:
@@ -947,7 +980,102 @@ def draw_aim_arrow(surface, top, angle, color, label, active=False):
     draw_chip(surface, label, (int(top.x), int(top.y - r - 24)), color, size=12, filled=True, height=22)
 
 
-def draw_aim_hints(surface, p2_is_ai):
+def get_touch_control_layout():
+    """Screen-space bounds for mobile touch controls (1200x800 canvas)."""
+    return {
+        "stick_center": (135, SCREEN_HEIGHT - 135),
+        "stick_radius": 78,
+        "knob_radius": 30,
+        "dash_rect": pygame.Rect(SCREEN_WIDTH - 196, SCREEN_HEIGHT - 190, 152, 140),
+        "lock_rect": pygame.Rect(SCREEN_WIDTH - 264, SCREEN_HEIGHT - 118, 232, 92),
+        "pause_rect": pygame.Rect(698, 24, 134, 46),
+    }
+
+
+def draw_touch_controls(surface, stick_vec=(0.0, 0.0), stick_active=False, dash_pressed=False,
+                        match_started=True, p1=None, launch_locked=False):
+    """On-screen controls for touchscreens: Pause, countdown Lock Power, virtual stick, Dash."""
+    layout = get_touch_control_layout()
+
+    # Compact pause button in the top gap between the timer and right HUD panel.
+    pause_rect = layout["pause_rect"]
+    draw_panel(surface, pause_rect, fill=(22, 26, 40, 220), border=COLORS["panel_border"],
+               radius=12, border_w=2)
+    bar_x = pause_rect.x + 22
+    bar_y = pause_rect.centery - 7
+    pygame.draw.rect(surface, COLORS["text_white"], (bar_x, bar_y, 4, 14), border_radius=2)
+    pygame.draw.rect(surface, COLORS["text_white"], (bar_x + 8, bar_y, 4, 14), border_radius=2)
+    draw_text(surface, "PAUSE", get_font(13, bold=True), COLORS["text_white"],
+              (pause_rect.centerx + 12, pause_rect.centery))
+
+    if not match_started:
+        lock_rect = layout["lock_rect"]
+        col = COLORS["accent_green"] if launch_locked else COLORS["accent_gold"]
+        fill = (24, 52, 38, 235) if launch_locked else (46, 36, 16, 235)
+        draw_glow(surface, lock_rect, col, pad=10, radius=18, alpha=45, layers=2)
+        draw_panel(surface, lock_rect, fill=fill, border=col, radius=16, border_w=3)
+        title = "LOCKED!" if launch_locked else "LOCK POWER"
+        sub = "WAITING FOR FIGHT" if launch_locked else "TAP TO STOP METER"
+        draw_text(surface, title, get_font(22, bold=True), COLORS["text_white"],
+                  (lock_rect.centerx, lock_rect.centery - 12), shadow=True)
+        draw_text(surface, sub, get_font(12, family="semibold"), _lighten(col, 0.3),
+                  (lock_rect.centerx, lock_rect.centery + 18))
+        return
+
+    # Active play: bottom-left virtual steering joystick.
+    cx, cy = layout["stick_center"]
+    r = layout["stick_radius"]
+    kr = layout["knob_radius"]
+    stick_surf = pygame.Surface((r * 2 + 24, r * 2 + 24), pygame.SRCALPHA)
+    sc = (r + 12, r + 12)
+    ring_col = COLORS["p1_color"] if stick_active else COLORS["panel_border"]
+    pygame.draw.circle(stick_surf, (16, 19, 30, 175), sc, r)
+    pygame.draw.circle(stick_surf, (*ring_col[:3], 220), sc, r, 3)
+    pygame.draw.circle(stick_surf, (70, 78, 102, 120), sc, int(r * 0.52), 1)
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        p0 = (sc[0] + dx * int(r * 0.68), sc[1] + dy * int(r * 0.68))
+        p1_pt = (sc[0] + dx * (r - 8), sc[1] + dy * (r - 8))
+        pygame.draw.line(stick_surf, (*ring_col[:3], 150), p0, p1_pt, 2)
+    vx, vy = stick_vec
+    mag = math.hypot(vx, vy)
+    if mag > 1.0:
+        vx, vy = vx / mag, vy / mag
+    travel = r - kr - 4
+    kx = int(sc[0] + vx * travel)
+    ky = int(sc[1] + vy * travel)
+    knob_col = _lighten(COLORS["p1_color"], 0.25) if stick_active else COLORS["p1_color"]
+    pygame.draw.circle(stick_surf, (*knob_col[:3], 225), (kx, ky), kr)
+    pygame.draw.circle(stick_surf, (235, 244, 255, 235), (kx, ky), kr, 2)
+    surface.blit(stick_surf, (cx - sc[0], cy - sc[1]))
+    draw_text(surface, "MOVE", get_font(12, family="semibold"), COLORS["text_gray"], (cx, cy + r + 16))
+
+    # Bottom-right DASH button.
+    dash_rect = layout["dash_rect"]
+    cooldown = p1.dash_cooldown if p1 else 0.0
+    stopped = bool(p1 and not p1.is_spinning)
+    ready = cooldown <= 0 and not stopped
+    if ready:
+        accent = COLORS["accent_gold"] if dash_pressed else COLORS["accent_cyan"]
+        fill = (34, 58, 72, 225) if dash_pressed else (18, 30, 44, 210)
+        draw_glow(surface, dash_rect, accent, pad=10, radius=24, alpha=35, layers=2)
+    else:
+        accent = COLORS["panel_border"]
+        fill = (18, 20, 28, 195)
+    draw_panel(surface, dash_rect, fill=fill, border=accent, radius=22, border_w=3 if ready else 2)
+    draw_text(surface, "DASH", get_font(26, bold=True),
+              COLORS["text_white"] if ready else COLORS["text_gray"],
+              (dash_rect.centerx, dash_rect.centery - 14), shadow=True)
+    if cooldown > 0:
+        sub_txt, sub_col = f"{cooldown:.1f}s", COLORS["text_dim"]
+    elif stopped:
+        sub_txt, sub_col = "STOPPED", COLORS["danger"]
+    else:
+        sub_txt, sub_col = "READY  -8%", COLORS["accent_green"]
+    draw_text(surface, sub_txt, get_font(12, family="semibold"), sub_col,
+              (dash_rect.centerx, dash_rect.centery + 20))
+
+
+def draw_aim_hints(surface, p2_is_ai, touch_mode=False):
     """Bottom-corner panels telling each player how to aim and launch."""
     w, h = 268, 104
 
@@ -960,6 +1088,11 @@ def draw_aim_hints(surface, p2_is_ai):
         draw_key_row(surface, row2, (rect.x + 14, rect.y + 80), anchor="left", size=13)
 
     left = pygame.Rect(16, SCREEN_HEIGHT - h - 14, w, h)
+    if touch_mode:
+        panel(left, "P1", COLORS["p1_color"], "AIM & LAUNCH",
+              [("key", "DRAG"), ("text", "anywhere to aim")],
+              [("key", "RELEASE"), ("text", "or tap LOCK POWER")])
+        return
     if p2_is_ai:
         panel(left, "P1", COLORS["p1_color"], "AIM & LAUNCH",
               [("key", "A D"), ("text", "/"), ("key", "← →"), ("text", "aim")],

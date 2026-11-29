@@ -44,6 +44,12 @@ def _is_web():
     return sys.platform == "emscripten"
 
 
+def _is_android():
+    return ("ANDROID_PRIVATE" in os.environ
+            or "ANDROID_ARGUMENT" in os.environ
+            or sys.platform == "android")
+
+
 def _local_storage():
     import platform
     return getattr(getattr(platform, "window", None), "localStorage", None)
@@ -54,6 +60,11 @@ def persistence_enabled():
 
 
 def data_dir():
+    if _is_android():
+        android_dir = os.environ.get("ANDROID_PRIVATE") or os.environ.get("ANDROID_ARGUMENT")
+        if android_dir:
+            return os.path.join(android_dir, "pambaram_data")
+        return os.path.join(os.getcwd(), "pambaram_data")
     base = os.environ.get("APPDATA") if sys.platform == "win32" else None
     if base:
         return os.path.join(base, "Pambaram")
