@@ -219,6 +219,11 @@ def test_android_assets_spec_recipe_and_ci():
     assert "simd_blitters_sse2.c" in recipe_text
     assert "simd_blitters_avx2.c" in recipe_text
 
+    sdl_img_recipe = (ROOT / "android" / "recipes" / "sdl2_image" / "__init__.py").read_text(encoding="utf-8")
+    assert "version = '2.8.2'" in sdl_img_recipe
+    assert "--depth" in sdl_img_recipe
+    assert (ROOT / "android" / "recipes" / "sdl2_image" / "enable-webp.patch").is_file()
+
     action_text = (ROOT / ".github" / "actions" / "build-apk" / "action.yml").read_text(encoding="utf-8")
     apk_ci = (ROOT / ".github" / "workflows" / "build-apk.yml").read_text(encoding="utf-8")
     pages_ci = (ROOT / ".github" / "workflows" / "deploy-pages.yml").read_text(encoding="utf-8")

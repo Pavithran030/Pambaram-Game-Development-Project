@@ -29,6 +29,7 @@ runs:
           ant autoconf automake build-essential ccache cmake gettext \
           git lbzip2 libffi-dev libltdl-dev libncurses-dev libssl-dev \
           libtool lld m4 patch pkg-config python3-venv unzip zip zlib1g-dev
+        git config --global http.version HTTP/1.1
 
     - name: Create isolated Python virtualenv outside workspace
       shell: bash
@@ -65,9 +66,9 @@ runs:
         path: |
           ~/.buildozer
           .buildozer
-        key: buildozer-v2-${{ hashFiles('buildozer.spec', 'android/recipes/**') }}
+        key: buildozer-v3-${{ hashFiles('buildozer.spec', 'android/recipes/**') }}
         restore-keys: |
-          buildozer-v2-
+          buildozer-v3-
 
     - name: Build Android APK natively
       shell: bash
@@ -78,3 +79,9 @@ runs:
         mkdir -p ~/.ccache
         buildozer -v android debug
         ls -lh bin/*.apk
+
+    - name: Summarize Buildozer logs on failure
+      if: failure()
+      shell: bash
+      run: |
+        find .buildozer -type f -name '*.log' -exec sh -c 'echo "=== $1 ==="; tail -n 80 "$1"' _ {} \; || true

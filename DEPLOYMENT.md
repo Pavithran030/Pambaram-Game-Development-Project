@@ -149,8 +149,8 @@ You can also host the compiled Pygbag static files directly on a **Static** Hugg
 
 Run manually from **Actions -> Build Desktop, Web & Android Releases -> Run workflow**, or push a matching version tag:
 ```bash
-git tag -a v1.2.1 -m "Release v1.2.1"
-git push origin v1.2.1
+git tag -a v1.2.0 -m "Release v1.2.0"
+git push origin v1.2.0
 ```
 
 ---
